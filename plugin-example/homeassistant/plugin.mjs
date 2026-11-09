@@ -201,7 +201,18 @@ export async function activate(ctx) {
     try { ctx.app?.invalidateBindingsUI?.(); } catch { }
   };
 
+  const logLines = [];
+  const MAX_LOG_LINES = 300;
+  function log(level, text) {
+    const line = `${new Date().toLocaleTimeString()} [${level}] ${text}`;
+    logLines.push(line);
+    if (logLines.length > MAX_LOG_LINES) logLines.shift();
+    (level === "error" ? console.error : console.log)(`[homeassistant] ${text}`);
+    notifyUi();
+  }
+
   function setStatus(text) {
+    log("info", `Status: ${text}`);
     state.status = text;
     notifyUi();
   }
@@ -263,6 +274,7 @@ export async function activate(ctx) {
     state.reconnectTimer = null;
     if (state.disposed || state.disconnectedByUser || state.connected || state.connecting) return;
     if (!readSettings().autoConnect) return;
+    log("info", `Reconnecting in ${Math.round(state.reconnectDelay / 1000)}s`);
     state.reconnectTimer = setTimeout(async () => {
       state.reconnectTimer = null;
       await connect();
@@ -341,6 +353,7 @@ export async function activate(ctx) {
     const entityId = newState?.entity_id;
     if (!entityId) return;
     entities.set(entityId, newState);
+    if (controlMode(newState)) log("debug", `state ${entityId} = ${newState.state}`);
     const quiet = Date.now() - (lastLocalWrite.get(entityId) || 0) < LOCAL_ECHO_QUIET_MS;
     if (!quiet) syncEntityFeedback(entityId);
   }
@@ -396,34 +409,47 @@ export async function activate(ctx) {
     authDone.catch(() => { });
 
     try {
+      log("info", `Opening ${wsUrl}`);
       const socketId = await ctx.ws.open(wsUrl, {}, CONNECT_TIMEOUT_MS);
+      log("info", `Socket open (id=${JSON.stringify(socketId)})`);
       if (generation !== state.generation || state.disposed) {
         ctx.ws.close(socketId).catch(() => { });
         return false;
       }
       state.socketId = socketId;
+      let authSent = false;
+      const sendAuth = () => {
+        if (authSent) return;
+        authSent = true;
+        log("info", "Sending auth");
+        sendRaw({ type: "auth", access_token: cfg.token }).catch(authReject);
+      };
       ctx.ws.onMessage(socketId, (raw) => {
         if (generation !== state.generation) return;
         if (raw?.type === "text") {
           let msg;
-          try { msg = JSON.parse(raw.data); } catch { return; }
-          if (msg.type === "auth_required") {
-            sendRaw({ type: "auth", access_token: cfg.token }).catch(authReject);
-            return;
-          }
+          try { msg = JSON.parse(raw.data); } catch { log("warn", "Non-JSON message ignored"); return; }
+          log("debug", `<- ${msg.type}${msg.id != null ? ` #${msg.id}` : ""}`);
+          if (msg.type === "auth_required") return sendAuth();
           if (msg.type === "auth_ok") return authResolve();
           if (msg.type === "auth_invalid") return authReject(new Error("Invalid access token"));
         }
         handleMessage(generation, raw);
       });
+      // HA sends auth_required right after the socket opens, which can happen
+      // before the handler above is registered, so don't wait for it.
+      sendAuth();
 
       await Promise.race([
         authDone,
         new Promise((_, reject) => setTimeout(() => reject(new Error("Authentication timed out")), CONNECT_TIMEOUT_MS * 2)),
       ]);
+      log("info", "Authenticated; loading entities");
 
       ingestStates(await request({ type: "get_states" }));
+      log("info", `Loaded ${entities.size} entities, ${listTargets().length} controllable`);
       await request({ type: "subscribe_events", event_type: "state_changed" });
+      log("info", "Subscribed to state changes");
       if (generation !== state.generation) return false;
 
       state.connected = true;
@@ -436,6 +462,7 @@ export async function activate(ctx) {
       return true;
     } catch (err) {
       if (generation === state.generation) {
+        log("error", `Connect error: ${err?.message || JSON.stringify(err)}`);
         const authFailed = /Invalid access token/.test(String(err?.message));
         dropConnection(authFailed ? "Invalid access token" : `Connection failed: ${err?.message || err}`);
         if (!authFailed) scheduleReconnect();
@@ -451,6 +478,7 @@ export async function activate(ctx) {
   }
 
   async function callService({ domain, service, data }, entityId) {
+    log("info", `${domain}.${service} ${entityId} ${JSON.stringify(data || {})}`);
     await request({
       type: "call_service",
       domain,
@@ -479,17 +507,17 @@ export async function activate(ctx) {
       try {
         await callService(call, entityId);
       } catch (err) {
-        console.error("[homeassistant] write failed", entityId, err);
+        log("error", `Write failed for ${entityId}: ${err?.message || err}`);
       }
     }
   }
 
   async function handleTrigger(payload) {
-    if (!state.connected) return;
+    if (!state.connected) return log("warn", "Binding triggered while disconnected");
     const target = targetFromRaw(payload?.target);
-    if (!target) return;
+    if (!target) return log("warn", "Binding triggered with unrecognised target");
     const entity = entities.get(target.entity_id);
-    if (!controlMode(entity)) return;
+    if (!controlMode(entity)) return log("warn", `${target.entity_id} is not controllable/unavailable`);
 
     const bindingId = payload?.binding_id;
     const action = String(payload?.action || "Volume");
@@ -617,7 +645,7 @@ export async function activate(ctx) {
       try {
         await handleTrigger(payload);
       } catch (err) {
-        console.error("[homeassistant] trigger failed", err);
+        log("error", `Trigger failed: ${err?.message || err}`);
       }
     },
   });
@@ -653,6 +681,16 @@ export async function activate(ctx) {
             <input type="password" data-role="token" autocomplete="off" />
           </div>
         </div>
+        <div class="connection-content-wrapper">
+          <div class="connection-row">
+            <label>Log</label>
+            <textarea data-role="log" readonly rows="10" style="width:100%;font-family:monospace;font-size:11px;white-space:pre;"></textarea>
+          </div>
+          <div class="connection-row">
+            <button type="button" class="connection-button" data-role="copylog">Copy log</button>
+            <button type="button" class="connection-button" data-role="clearlog">Clear log</button>
+          </div>
+        </div>
         <div class="connection-footer">
           <button type="button" class="connection-button" data-role="connect"></button>
           <div class="connection-row checkbox-row">
@@ -676,6 +714,10 @@ export async function activate(ctx) {
         btn.classList.toggle("danger", state.connected);
         btn.textContent = state.connected ? "Disconnect" : state.connecting ? "Connecting..." : "Connect";
         btn.disabled = state.connecting;
+        const box = $("log");
+        const atBottom = box.scrollTop + box.clientHeight >= box.scrollHeight - 8;
+        box.value = logLines.join("\n");
+        if (atBottom) box.scrollTop = box.scrollHeight;
       };
       listeners.add(render);
       container.__haRender = render;
@@ -693,6 +735,10 @@ export async function activate(ctx) {
       $("url").addEventListener("change", save);
       $("token").addEventListener("change", save);
       $("auto").addEventListener("change", save);
+      $("clearlog").addEventListener("click", () => { logLines.length = 0; render(); });
+      $("copylog").addEventListener("click", () => {
+        navigator.clipboard?.writeText(logLines.join("\n")).catch(() => { });
+      });
       $("connect").addEventListener("click", async () => {
         if (state.connecting) return;
         if (state.connected) return disconnect();
