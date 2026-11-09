@@ -12,6 +12,12 @@ Only writable entities are offered as targets: `light`, `switch` (includes wall 
 - Buttons: Toggle, Turn On, Turn Off.
 - State changes in Home Assistant are pushed back to bound controls as feedback.
 
+## Filters and debug log
+
+The Home Assistant tab has Type and Location checkbox filters that limit which entities appear in the target picker (nothing selected = show all). Locations come from Home Assistant's area/device registries and need an admin user's token; without it the location filter is empty and a warning is logged. Already-bound targets keep working regardless of filters.
+
+The "Debug logging" toggle controls verbose lines (raw message types and state changes). Info, warning and error lines are always logged.
+
 ## Install
 
 Zip the contents of `plugin-example/homeassistant/` and rename the archive to `homeassistant.midimaster`. Then use Plugins -> Installed -> Install Plugin. Enter your HA URL and a long-lived access token (HA profile page) in the Home Assistant tab.

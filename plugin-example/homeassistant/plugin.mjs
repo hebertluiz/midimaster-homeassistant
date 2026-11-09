@@ -134,6 +134,17 @@ export function websocketUrl(input) {
   return `${scheme}//${url.host}${base}/api/websocket`;
 }
 
+export const NO_AREA = "__none__";
+
+/** Empty filter lists mean "no restriction". */
+export function passesFilters(entity, areaId, filters) {
+  const types = filters?.types || [];
+  const areas = filters?.areas || [];
+  if (types.length && !types.includes(entityDomain(entity?.entity_id))) return false;
+  if (areas.length && !areas.includes(areaId || NO_AREA)) return false;
+  return true;
+}
+
 function targetFromRaw(raw) {
   const t = raw?.Integration || raw?.integration || raw;
   if (!t || t.integration_id !== INTEGRATION_ID) return null;
@@ -161,9 +172,14 @@ export async function activate(ctx) {
   const iconDataUrl = await ctx.assets.readDataUrl("icon.svg", "image/svg+xml").catch(() => null);
 
   let settings = ctx.profile?.get?.() || {};
+  let debugEnabled = Boolean(settings.debug);
+  const stringList = (v) => (Array.isArray(v) ? v.map(String) : []);
   const readSettings = () => {
     settings = ctx.profile?.get?.() || {};
+    debugEnabled = Boolean(settings.debug);
     return {
+      debug: debugEnabled,
+      filters: { types: stringList(settings.filter_types), areas: stringList(settings.filter_areas) },
       url: String(settings.url || ""),
       token: String(settings.token || ""),
       autoConnect: "auto_connect" in settings ? Boolean(settings.auto_connect) : true,
@@ -171,6 +187,8 @@ export async function activate(ctx) {
   };
 
   const entities = new Map();
+  const entityAreas = new Map();
+  const areaNames = new Map();
   const lastLocalWrite = new Map();
   const pendingWrites = new Map();
   let writeTimer = null;
@@ -204,6 +222,7 @@ export async function activate(ctx) {
   const logLines = [];
   const MAX_LOG_LINES = 300;
   function log(level, text) {
+    if (level === "debug" && !debugEnabled) return;
     const line = `${new Date().toLocaleTimeString()} [${level}] ${text}`;
     logLines.push(line);
     if (logLines.length > MAX_LOG_LINES) logLines.shift();
@@ -302,6 +321,29 @@ export async function activate(ctx) {
         if (generation === state.generation) handleLoss("Connection lost");
       }, HEARTBEAT_TIMEOUT_MS);
     }, HEARTBEAT_MS);
+  }
+
+  // Area (location) data needs the registries; failures only disable the
+  // location filter, they never block the connection.
+  async function loadRegistry() {
+    entityAreas.clear();
+    areaNames.clear();
+    try {
+      const [areas, devices, registry] = await Promise.all([
+        request({ type: "config/area_registry/list" }),
+        request({ type: "config/device_registry/list" }),
+        request({ type: "config/entity_registry/list" }),
+      ]);
+      for (const a of areas || []) areaNames.set(a.area_id, a.name || a.area_id);
+      const deviceArea = new Map((devices || []).map((d) => [d.id, d.area_id]));
+      for (const r of registry || []) {
+        const area = r.area_id || (r.device_id && deviceArea.get(r.device_id)) || null;
+        if (area) entityAreas.set(r.entity_id, area);
+      }
+      log("info", `Loaded ${areaNames.size} areas; ${entityAreas.size} entities have a location`);
+    } catch (err) {
+      log("warn", `Area data unavailable (admin token needed): ${err?.message || err}`);
+    }
   }
 
   function ingestStates(list) {
@@ -447,6 +489,7 @@ export async function activate(ctx) {
       log("info", "Authenticated; loading entities");
 
       ingestStates(await request({ type: "get_states" }));
+      await loadRegistry();
       log("info", `Loaded ${entities.size} entities, ${listTargets().length} controllable`);
       await request({ type: "subscribe_events", event_type: "state_changed" });
       log("info", "Subscribed to state changes");
@@ -541,8 +584,9 @@ export async function activate(ctx) {
   }
 
   function listTargets() {
+    const filters = readSettings().filters;
     return [...entities.values()]
-      .filter((e) => controlMode(e))
+      .filter((e) => controlMode(e) && passesFilters(e, entityAreas.get(e.entity_id), filters))
       .sort((a, b) => friendlyName(a).localeCompare(friendlyName(b)));
   }
 
@@ -683,6 +727,16 @@ export async function activate(ctx) {
         </div>
         <div class="connection-content-wrapper">
           <div class="connection-row">
+            <label>Entity filters (none selected = show all)</label>
+            <div data-role="filters"></div>
+          </div>
+        </div>
+        <div class="connection-content-wrapper">
+          <div class="connection-row checkbox-row">
+            <input type="checkbox" data-role="debug" id="ha-debug" />
+            <label for="ha-debug">Debug logging</label>
+          </div>
+          <div class="connection-row">
             <label>Log</label>
             <textarea data-role="log" readonly rows="10" style="width:100%;font-family:monospace;font-size:11px;white-space:pre;"></textarea>
           </div>
@@ -706,6 +760,62 @@ export async function activate(ctx) {
       $("url").value = cfg.url;
       $("token").value = cfg.token;
       $("auto").checked = cfg.autoConnect;
+      $("debug").checked = cfg.debug;
+
+      let filterSig = "";
+      const renderFilters = () => {
+        const cur = readSettings().filters;
+        const areaIds = new Set();
+        for (const e of entities.values()) {
+          if (controlMode(e)) areaIds.add(entityAreas.get(e.entity_id) || NO_AREA);
+        }
+        for (const id of cur.areas) areaIds.add(id);
+        const areas = [...areaIds]
+          .map((id) => [id, id === NO_AREA ? "No area" : areaNames.get(id) || id])
+          .sort((a, b) => a[1].localeCompare(b[1]));
+        const types = Object.entries(CONTROLLABLE_DOMAINS);
+        const sig = JSON.stringify([areas, cur]);
+        if (sig === filterSig) return;
+        filterSig = sig;
+        const box = $("filters");
+        box.replaceChildren();
+        const group = (title, kind, items, selected) => {
+          const wrap = document.createElement("div");
+          const h = document.createElement("div");
+          h.textContent = title;
+          h.style.fontWeight = "600";
+          wrap.append(h);
+          if (items.length === 0) {
+            const none = document.createElement("div");
+            none.textContent = "Connect to load locations.";
+            wrap.append(none);
+          }
+          for (const [value, label] of items) {
+            const row = document.createElement("label");
+            row.style.display = "block";
+            const cb = document.createElement("input");
+            cb.type = "checkbox";
+            cb.dataset.filter = kind;
+            cb.value = value;
+            cb.checked = selected.includes(value);
+            cb.addEventListener("change", saveFilters);
+            row.append(cb, ` ${label}`);
+            wrap.append(row);
+          }
+          box.append(wrap);
+        };
+        group("Type", "types", types, cur.types);
+        group("Location", "areas", areas, cur.areas);
+      };
+      const saveFilters = async () => {
+        const pick = (kind) =>
+          [...container.querySelectorAll(`input[data-filter="${kind}"]:checked`)].map((c) => c.value);
+        const curSettings = ctx.profile?.get?.() || {};
+        await ctx.profile?.set?.({ ...curSettings, filter_types: pick("types"), filter_areas: pick("areas") });
+        filterSig = "";
+        invalidate();
+        renderFilters();
+      };
 
       const render = () => {
         $("text").textContent = state.status;
@@ -714,6 +824,7 @@ export async function activate(ctx) {
         btn.classList.toggle("danger", state.connected);
         btn.textContent = state.connected ? "Disconnect" : state.connecting ? "Connecting..." : "Connect";
         btn.disabled = state.connecting;
+        renderFilters();
         const box = $("log");
         const atBottom = box.scrollTop + box.clientHeight >= box.scrollHeight - 8;
         box.value = logLines.join("\n");
@@ -730,11 +841,17 @@ export async function activate(ctx) {
           url: $("url").value.trim(),
           token: $("token").value.trim(),
           auto_connect: $("auto").checked,
+          debug: $("debug").checked,
         });
+        debugEnabled = $("debug").checked;
       };
       $("url").addEventListener("change", save);
       $("token").addEventListener("change", save);
       $("auto").addEventListener("change", save);
+      $("debug").addEventListener("change", async () => {
+        await save();
+        log("info", `Debug logging ${debugEnabled ? "enabled" : "disabled"}`);
+      });
       $("clearlog").addEventListener("click", () => { logLines.length = 0; render(); });
       $("copylog").addEventListener("click", () => {
         navigator.clipboard?.writeText(logLines.join("\n")).catch(() => { });
