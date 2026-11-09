@@ -3,6 +3,7 @@ name: Build .midimaster
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
 
 jobs:
@@ -10,11 +11,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
 
-      - name: Validate plugin
-        run: |
-          node --check plugin-example/homeassistant/plugin.mjs
-          node -e 'const m=require("./plugin-example/homeassistant/manifest.json"); if(m.api_version!=="1") process.exit(1)'
+      - run: npm ci
+      - run: npm test
+
+      # Fails if src/ changed without regenerating plugin.mjs.
+      - run: npm run check
 
       - name: Package
         run: |
