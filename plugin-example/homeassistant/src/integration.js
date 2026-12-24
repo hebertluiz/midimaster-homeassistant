@@ -1,9 +1,10 @@
 /**
  * The MIDIMaster integration object: how targets are described, listed in
- * the picker, captured/restored in profiles, and triggered.
+ * the picker and triggered. Home Assistant owns entity state, so profile
+ * capture/restore hooks are intentionally not registered.
  */
 
-import { BUTTON_ACTIONS, DOMAINS, controlMode, friendlyName, isOn, levelFromEntity } from "./domains.js";
+import { BUTTON_ACTIONS, DOMAINS, controlMode, friendlyName } from "./domains.js";
 import { INTEGRATION_ID } from "./constants.js";
 import { buildTarget, parseTarget } from "./targets.js";
 import { entityDomain, errorText } from "./util.js";
@@ -80,15 +81,6 @@ export function createIntegration({ store, settings, controller, status, log, ic
       if (controlType === "button" && nav?.screen === "ha_actions") return actionOptions(String(nav.entity_id || ""));
       return rootOptions(controlType);
     },
-
-    captureTargetState(raw) {
-      const t = parseTarget(raw);
-      const entity = t && store.get(t.entity_id);
-      if (!status.connected || !controlMode(entity) || t.button_action) return null;
-      return { on: isOn(entity), level: levelFromEntity(entity) };
-    },
-
-    restoreTargetState: (raw, saved) => controller.restore(parseTarget(raw), saved),
 
     async onBindingTriggered(payload) {
       try {

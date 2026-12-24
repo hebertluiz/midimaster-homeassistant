@@ -12,6 +12,8 @@ lights, switches and outlets.
 - **Faders** set brightness / fan speed for dimmable entities, and switch
   on/off at a 0.5 threshold otherwise. **Buttons** can Toggle, Turn On or Turn Off.
 - **Two-way sync.** State changes made in Home Assistant move the bound faders/LEDs.
+  On connect and reconnect, Home Assistant is authoritative: saved MIDIMaster
+  profile states are not applied to entities. Only control actions change them.
 - **Filters** by type and location (Home Assistant area) in the plugin tab.
 - **Debug log** viewer with an on/off toggle for verbose output.
 

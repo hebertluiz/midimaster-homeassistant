@@ -440,6 +440,7 @@ function buildTarget(entity, extra = {}) {
 function createController({ client, store, feedback, ctx, isConnected, log }) {
   const pendingLevels = /* @__PURE__ */ new Map();
   let flushTimer = null;
+  let writeGeneration = 0;
   async function callService({ domain, service, data }, entityId) {
     log("info", `${domain}.${service} ${entityId} ${JSON.stringify(data || {})}`);
     await client.request({
@@ -457,9 +458,11 @@ function createController({ client, store, feedback, ctx, isConnected, log }) {
   }
   async function flush() {
     flushTimer = null;
+    const generation = writeGeneration;
     const batch = [...pendingLevels];
     pendingLevels.clear();
     for (const [entityId, value] of batch) {
+      if (generation !== writeGeneration || !isConnected()) return;
       const call = serviceForLevel(store.get(entityId), value);
       if (!call) continue;
       try {
@@ -493,26 +496,16 @@ function createController({ client, store, feedback, ctx, isConnected, log }) {
     queueLevel(target.entity_id, payload?.value);
     if (bindingId) await ctx.feedback.set(bindingId, clamp01(payload?.value), "Volume");
   }
-  async function restore(target, saved) {
-    const entity = target && store.get(target.entity_id);
-    if (!isConnected() || !controlMode(entity) || target.button_action || !saved) return false;
-    const call = serviceForLevel(entity, saved.on ? saved.level || 1 : 0);
-    if (!call) return false;
-    try {
-      await callService(call, target.entity_id);
-      return true;
-    } catch {
-      return false;
-    }
+  function cancelPending() {
+    writeGeneration += 1;
+    clearTimeout(flushTimer);
+    flushTimer = null;
+    pendingLevels.clear();
   }
   return {
     handleTrigger,
-    restore,
-    dispose() {
-      clearTimeout(flushTimer);
-      flushTimer = null;
-      pendingLevels.clear();
-    }
+    cancelPending,
+    dispose: cancelPending
   };
 }
 
@@ -624,13 +617,6 @@ function createIntegration({ store, settings, controller, status, log, iconDataU
       if (controlType === "button" && nav?.screen === "ha_actions") return actionOptions(String(nav.entity_id || ""));
       return rootOptions(controlType);
     },
-    captureTargetState(raw) {
-      const t = parseTarget(raw);
-      const entity = t && store.get(t.entity_id);
-      if (!status.connected || !controlMode(entity) || t.button_action) return null;
-      return { on: isOn(entity), level: levelFromEntity(entity) };
-    },
-    restoreTargetState: (raw, saved) => controller.restore(parseTarget(raw), saved),
     async onBindingTriggered(payload) {
       try {
         await controller.handleTrigger(payload);
@@ -712,7 +698,8 @@ function createEntityStore({ log }) {
   async function load(request) {
     entities.clear();
     const states = await request({ type: "get_states" });
-    for (const e of Array.isArray(states) ? states : []) {
+    if (!Array.isArray(states)) throw new Error("Invalid Home Assistant states response");
+    for (const e of states) {
       if (e?.entity_id) entities.set(e.entity_id, e);
     }
     await loadAreas(request);
@@ -948,7 +935,10 @@ async function activate(ctx) {
       invalidateUi();
       feedback.syncAll();
     },
-    onDisconnected: invalidateUi
+    onDisconnected: () => {
+      controller.cancelPending();
+      invalidateUi();
+    }
   });
   const controller = createController({
     client,

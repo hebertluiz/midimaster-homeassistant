@@ -1,11 +1,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { activate } from "../plugin-example/homeassistant/src/index.js";
+import { createConnection } from "../plugin-example/homeassistant/src/connection.js";
+import { createController } from "../plugin-example/homeassistant/src/controller.js";
+import { createFeedbackSync } from "../plugin-example/homeassistant/src/feedback.js";
+import { createEntityStore } from "../plugin-example/homeassistant/src/store.js";
+import { buildTarget } from "../plugin-example/homeassistant/src/targets.js";
 
 const STATES = [
   { entity_id: "light.k", state: "on", attributes: { friendly_name: "Kitchen", supported_color_modes: ["brightness"], brightness: 128 } },
   { entity_id: "switch.p", state: "off", attributes: { friendly_name: "Plug" } },
-  { entity_id: "switch.b", state: "off", attributes: { friendly_name: "Bed" } },
+  { entity_id: "switch.b", state: "on", attributes: { friendly_name: "Bed" } },
   { entity_id: "sensor.t", state: "21", attributes: { friendly_name: "Temp" } },
 ];
 const REGISTRY = {
@@ -15,7 +20,7 @@ const REGISTRY = {
 };
 
 /** Mock MIDIMaster ctx backed by a fake Home Assistant socket. */
-function setup(profile = {}) {
+function setup(profile = {}, { bindings = [], states = Promise.resolve(STATES) } = {}) {
   const sent = [];
   const feedback = [];
   let handler = null;
@@ -27,7 +32,7 @@ function setup(profile = {}) {
   const ctx = {
     assets: { readDataUrl: async () => null },
     profile: { get: () => prof, set: async (v) => { prof = v; }, onChanged() {} },
-    bindings: { getAll: () => [], onChanged() {} },
+    bindings: { getAll: () => bindings, onChanged() {} },
     lifecycle: { onDispose: (fn) => disposers.push(fn) },
     app: { invalidateBindingsUI() {} },
     feedback: { set: async (...a) => feedback.push(a) },
@@ -42,7 +47,9 @@ function setup(profile = {}) {
         const msg = JSON.parse(text);
         sent.push(msg);
         if (msg.type === "auth") reply({ type: "auth_ok" });
-        else if (msg.type === "get_states") reply({ id: msg.id, type: "result", success: true, result: STATES });
+        else if (msg.type === "get_states") {
+          reply({ id: msg.id, type: "result", success: true, result: await states });
+        }
         else reply({ id: msg.id, type: "result", success: true, result: REGISTRY[msg.type] ?? null });
       },
     },
@@ -104,4 +111,124 @@ test("a fader trigger becomes a coalesced light.turn_on call", async (tc) => {
   assert.equal(calls[0].service, "turn_on");
   assert.deepEqual(calls[0].service_data, { brightness_pct: 60 });
   assert.deepEqual(calls[0].target, { entity_id: "light.k" });
+});
+
+test("connection reads HA state without applying saved profile state", async (tc) => {
+  let releaseStates;
+  const states = new Promise((resolve) => { releaseStates = resolve; });
+  const light = buildTarget(STATES[0]);
+  const onSwitch = buildTarget(STATES[2]);
+  const offSwitch = buildTarget(STATES[1]);
+  const bindings = [
+    { id: "light", action: "Volume", target: light },
+    { id: "on-switch", action: "ToggleMute", target: onSwitch },
+    { id: "off-switch", action: "ToggleMute", target: offSwitch },
+  ];
+  const t = setup({}, { bindings, states });
+  tc.after(t.dispose);
+  tc.after(() => releaseStates(STATES));
+  await activate(t.ctx);
+  await settle();
+  const integration = t.integration();
+
+  await integration.onBindingTriggered({ target: light.Integration, action: "Volume", value: 0 });
+  assert.equal(t.sent.some((m) => m.type === "call_service"), false);
+  assert.equal(integration.captureTargetState, undefined);
+  assert.equal(integration.restoreTargetState, undefined);
+
+  releaseStates(STATES);
+  await settle();
+  assert.deepEqual(t.feedback, [
+    ["light", 128 / 255, "Volume", { silent: true }],
+    ["on-switch", 1, "ToggleMute", { silent: true }],
+    ["off-switch", 0, "ToggleMute", { silent: true }],
+  ]);
+  assert.equal(t.sent.some((m) => m.type === "call_service"), false);
+
+  await integration.onBindingTriggered({ target: onSwitch.Integration, action: "ToggleMute" });
+  assert.equal(t.sent.filter((m) => m.type === "call_service").at(-1).service, "toggle");
+});
+
+test("invalid state snapshot does not allow writes", async (tc) => {
+  const t = setup({}, { states: Promise.resolve(null) });
+  tc.after(t.dispose);
+  await activate(t.ctx);
+  await settle();
+  await t.integration().onBindingTriggered({
+    target: buildTarget(STATES[0]).Integration, action: "Volume", value: 0,
+  });
+  assert.equal(t.sent.some((m) => m.type === "subscribe_events" || m.type === "call_service"), false);
+  assert.deepEqual(t.feedback, []);
+});
+
+test("reconnect reloads HA state and cancels queued writes", async (tc) => {
+  const sent = [];
+  const feedbackValues = [];
+  const target = buildTarget(STATES[0]);
+  let states = [STATES[0]];
+  const client = {
+    connect: async () => {},
+    close() {},
+    onClosed() {},
+    request: async (msg) => {
+      sent.push(msg);
+      if (msg.type === "get_states") return states;
+      return REGISTRY[msg.type] ?? null;
+    },
+  };
+  const ctx = {
+    bindings: { getAll: () => [{ id: "light", action: "Volume", target }] },
+    feedback: { set: async (...args) => feedbackValues.push(args) },
+  };
+  const store = createEntityStore({ log() {} });
+  const feedback = createFeedbackSync({ ctx, store });
+  const connection = createConnection({
+    client, store, log() {},
+    settings: { read: () => ({ url: "ha.local:8123", token: "tok", autoConnect: false }) },
+    onConnected: () => feedback.syncAll(),
+    onDisconnected: () => controller.cancelPending(),
+  });
+  const controller = createController({
+    client, store, feedback, ctx, isConnected: () => connection.status.connected, log() {},
+  });
+  tc.after(() => { controller.dispose(); connection.dispose(); });
+
+  assert.equal(await connection.connect(), true);
+  await controller.handleTrigger({
+    target: target.Integration, action: "Volume", value: 0,
+  });
+  connection.disconnect();
+  states = [{ ...STATES[0], attributes: { ...STATES[0].attributes, brightness: 255 } }];
+  assert.equal(await connection.connect(), true);
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  assert.deepEqual(feedbackValues, [
+    ["light", 128 / 255, "Volume", { silent: true }],
+    ["light", 1, "Volume", { silent: true }],
+  ]);
+  assert.equal(sent.filter((m) => m.type === "get_states").length, 2);
+  assert.equal(sent.some((m) => m.type === "call_service"), false);
+});
+
+test("disconnect stops the rest of an in-flight batch", async (tc) => {
+  const requests = [];
+  let finishFirst;
+  const first = new Promise((resolve) => { finishFirst = resolve; });
+  const controller = createController({
+    client: { request: async (msg) => { requests.push(msg); await first; } },
+    store: { get: (id) => STATES.find((entity) => entity.entity_id === id) },
+    feedback: { markLocalWrite() {} },
+    ctx: { feedback: { set: async () => {} } },
+    isConnected: () => true,
+    log() {},
+  });
+  tc.after(() => { finishFirst(); controller.dispose(); });
+  for (const entity of [STATES[0], STATES[2]]) {
+    await controller.handleTrigger({ target: buildTarget(entity).Integration, action: "Volume", value: 0 });
+  }
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  assert.equal(requests.length, 1);
+  controller.cancelPending();
+  finishFirst();
+  await settle();
+  assert.equal(requests.length, 1);
 });

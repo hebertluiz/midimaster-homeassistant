@@ -42,7 +42,10 @@ export async function activate(ctx) {
       invalidateUi();
       feedback.syncAll();
     },
-    onDisconnected: invalidateUi,
+    onDisconnected: () => {
+      controller.cancelPending();
+      invalidateUi();
+    },
   });
 
   const controller = createController({
