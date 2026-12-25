@@ -20,7 +20,8 @@ jobs:
           cache: npm
 
       - run: npm ci
-      - run: npm test
+      - name: Run tests
+        run: npm test
 
       - name: Build plugin bundle
         run: npm run build
