@@ -1,3 +1,4 @@
+// Copyright (c) 2026 hebertluiz | SPDX-License-Identifier: MIT
 /**
  * Turns MIDIMaster binding triggers into Home Assistant service calls.
  *
@@ -22,6 +23,7 @@ import { clamp01, errorText } from "./util.js";
 export function createController({ client, store, feedback, ctx, isConnected, log }) {
   const pendingLevels = new Map();
   let flushTimer = null;
+  // A disconnect invalidates even a batch already waiting for a service response.
   let writeGeneration = 0;
 
   async function callService({ domain, service, data }, entityId) {
@@ -43,11 +45,11 @@ export function createController({ client, store, feedback, ctx, isConnected, lo
 
   async function flush() {
     flushTimer = null;
-    const generation = writeGeneration;
+    const batchGeneration = writeGeneration;
     const batch = [...pendingLevels];
     pendingLevels.clear();
     for (const [entityId, value] of batch) {
-      if (generation !== writeGeneration || !isConnected()) return;
+      if (batchGeneration !== writeGeneration || !isConnected()) return;
       const call = serviceForLevel(store.get(entityId), value);
       if (!call) continue;
       try {

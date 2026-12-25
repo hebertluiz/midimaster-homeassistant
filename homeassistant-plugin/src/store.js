@@ -1,3 +1,4 @@
+// Copyright (c) 2026 hebertluiz | SPDX-License-Identifier: MIT
 /**
  * Local cache of Home Assistant entities and their areas (locations).
  *

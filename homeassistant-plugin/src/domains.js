@@ -1,3 +1,4 @@
+// Copyright (c) 2026 hebertluiz | SPDX-License-Identifier: MIT
 /**
  * Domain registry: the single place that defines which Home Assistant
  * entities are controllable and how.
@@ -24,8 +25,8 @@ export const DOMAINS = {
       return Array.isArray(modes) && modes.some((m) => m !== "onoff") ? "level" : "onoff";
     },
     level: (entity) => {
-      const b = Number(entity.attributes?.brightness);
-      return Number.isFinite(b) ? clamp01(b / 255) : 1;
+      const brightness = Number(entity.attributes?.brightness);
+      return Number.isFinite(brightness) ? clamp01(brightness / 255) : 1;
     },
     levelData: (percent) => ({ brightness_pct: percent }),
   },
@@ -43,8 +44,8 @@ export const DOMAINS = {
     mode: (entity) =>
       (Number(entity.attributes?.supported_features) & FAN_SUPPORT_SET_SPEED) !== 0 ? "level" : "onoff",
     level: (entity) => {
-      const p = Number(entity.attributes?.percentage);
-      return Number.isFinite(p) ? clamp01(p / 100) : 1;
+      const percentage = Number(entity.attributes?.percentage);
+      return Number.isFinite(percentage) ? clamp01(percentage / 100) : 1;
     },
     levelData: (percent) => ({ percentage: percent }),
   },
@@ -88,18 +89,18 @@ export function serviceForLevel(entity, value) {
   const mode = controlMode(entity);
   if (!mode) return null;
   const domain = entityDomain(entity.entity_id);
-  const v = clamp01(value);
+  const level = clamp01(value);
   if (mode === "onoff") {
-    return { domain, service: v > 0.5 ? "turn_on" : "turn_off", data: {} };
+    return { domain, service: level > 0.5 ? "turn_on" : "turn_off", data: {} };
   }
-  const percent = Math.round(v * 100);
+  const percent = Math.round(level * 100);
   if (percent <= 0) return { domain, service: "turn_off", data: {} };
   return { domain, service: "turn_on", data: DOMAINS[domain].levelData(percent) };
 }
 
 export function normalizeButtonAction(value) {
-  const n = String(value || "").trim().toLowerCase().replace(/-/g, "_");
-  return n === "toggle" || n === "turn_on" || n === "turn_off" ? n : "";
+  const action = String(value || "").trim().toLowerCase().replace(/-/g, "_");
+  return action === "toggle" || action === "turn_on" || action === "turn_off" ? action : "";
 }
 
 /** Maps a button action (toggle / turn_on / turn_off) to a service call. */

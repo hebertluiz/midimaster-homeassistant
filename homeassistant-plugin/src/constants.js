@@ -1,3 +1,4 @@
+// Copyright (c) 2026 hebertluiz | SPDX-License-Identifier: MIT
 /**
  * Shared constants. Tune timings here; nothing else in the plugin hardcodes
  * a duration or the integration id.

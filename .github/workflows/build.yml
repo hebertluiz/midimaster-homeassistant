@@ -1,3 +1,4 @@
+# Copyright (c) 2026 hebertluiz | SPDX-License-Identifier: MIT
 name: Build .midimaster
 
 on:
@@ -24,8 +25,7 @@ jobs:
 
       - name: Package
         run: |
-          cd plugin-example/homeassistant
-          zip -r ../../homeassistant.midimaster manifest.json plugin.mjs icon.svg
+          zip -j homeassistant.midimaster homeassistant-plugin/manifest.json homeassistant-plugin/plugin.mjs homeassistant-plugin/icon.svg LICENSE
 
       - uses: actions/upload-artifact@v4
         with:

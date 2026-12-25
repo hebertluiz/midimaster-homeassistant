@@ -1,5 +1,8 @@
 {
+  "$comment": "Copyright (c) 2026 hebertluiz | SPDX-License-Identifier: MIT",
   "name": "midimaster-homeassistant",
+  "license": "MIT",
+  "author": "hebertluiz",
   "private": true,
   "type": "module",
   "scripts": {

@@ -1,11 +1,12 @@
+// Copyright (c) 2026 hebertluiz | SPDX-License-Identifier: MIT
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { activate } from "../plugin-example/homeassistant/src/index.js";
-import { createConnection } from "../plugin-example/homeassistant/src/connection.js";
-import { createController } from "../plugin-example/homeassistant/src/controller.js";
-import { createFeedbackSync } from "../plugin-example/homeassistant/src/feedback.js";
-import { createEntityStore } from "../plugin-example/homeassistant/src/store.js";
-import { buildTarget } from "../plugin-example/homeassistant/src/targets.js";
+import { activate } from "../homeassistant-plugin/src/index.js";
+import { createConnection } from "../homeassistant-plugin/src/connection.js";
+import { createController } from "../homeassistant-plugin/src/controller.js";
+import { createFeedbackSync } from "../homeassistant-plugin/src/feedback.js";
+import { createEntityStore } from "../homeassistant-plugin/src/store.js";
+import { buildTarget } from "../homeassistant-plugin/src/targets.js";
 
 const STATES = [
   { entity_id: "light.k", state: "on", attributes: { friendly_name: "Kitchen", supported_color_modes: ["brightness"], brightness: 128 } },

@@ -1,15 +1,16 @@
+// Copyright (c) 2026 hebertluiz | SPDX-License-Identifier: MIT
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { NO_AREA } from "../plugin-example/homeassistant/src/constants.js";
+import { NO_AREA } from "../homeassistant-plugin/src/constants.js";
 import {
   controlMode,
   levelFromEntity,
   serviceForButtonAction,
   serviceForLevel,
-} from "../plugin-example/homeassistant/src/domains.js";
-import { passesFilters } from "../plugin-example/homeassistant/src/filters.js";
-import { buildTarget, parseTarget } from "../plugin-example/homeassistant/src/targets.js";
-import { websocketUrl } from "../plugin-example/homeassistant/src/util.js";
+} from "../homeassistant-plugin/src/domains.js";
+import { passesFilters } from "../homeassistant-plugin/src/filters.js";
+import { buildTarget, parseTarget } from "../homeassistant-plugin/src/targets.js";
+import { websocketUrl } from "../homeassistant-plugin/src/util.js";
 
 const entity = (id, state = "on", attributes = {}) => ({ entity_id: id, state, attributes });
 const dimmable = entity("light.a", "on", { supported_color_modes: ["brightness"], brightness: 128 });
