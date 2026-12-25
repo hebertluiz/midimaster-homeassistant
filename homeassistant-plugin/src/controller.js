@@ -1,3 +1,4 @@
+// Copyright (c) 2026 hebertluiz | SPDX-License-Identifier: MIT
 /**
  * Turns MIDIMaster binding triggers into Home Assistant service calls.
  *
@@ -22,6 +23,8 @@ import { clamp01, errorText } from "./util.js";
 export function createController({ client, store, feedback, ctx, isConnected, log }) {
   const pendingLevels = new Map();
   let flushTimer = null;
+  // A disconnect invalidates even a batch already waiting for a service response.
+  let writeGeneration = 0;
 
   async function callService({ domain, service, data }, entityId) {
     log("info", `${domain}.${service} ${entityId} ${JSON.stringify(data || {})}`);
@@ -42,9 +45,11 @@ export function createController({ client, store, feedback, ctx, isConnected, lo
 
   async function flush() {
     flushTimer = null;
+    const batchGeneration = writeGeneration;
     const batch = [...pendingLevels];
     pendingLevels.clear();
     for (const [entityId, value] of batch) {
+      if (batchGeneration !== writeGeneration || !isConnected()) return;
       const call = serviceForLevel(store.get(entityId), value);
       if (!call) continue;
       try {
@@ -86,27 +91,16 @@ export function createController({ client, store, feedback, ctx, isConnected, lo
     if (bindingId) await ctx.feedback.set(bindingId, clamp01(payload?.value), "Volume");
   }
 
-  /** Restores a saved profile state directly (never toggles). Returns success. */
-  async function restore(target, saved) {
-    const entity = target && store.get(target.entity_id);
-    if (!isConnected() || !controlMode(entity) || target.button_action || !saved) return false;
-    const call = serviceForLevel(entity, saved.on ? saved.level || 1 : 0);
-    if (!call) return false;
-    try {
-      await callService(call, target.entity_id);
-      return true;
-    } catch {
-      return false;
-    }
+  function cancelPending() {
+    writeGeneration += 1;
+    clearTimeout(flushTimer);
+    flushTimer = null;
+    pendingLevels.clear();
   }
 
   return {
     handleTrigger,
-    restore,
-    dispose() {
-      clearTimeout(flushTimer);
-      flushTimer = null;
-      pendingLevels.clear();
-    },
+    cancelPending,
+    dispose: cancelPending,
   };
 }

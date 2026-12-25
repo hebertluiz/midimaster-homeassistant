@@ -1,3 +1,4 @@
+// Copyright (c) 2026 hebertluiz | SPDX-License-Identifier: MIT
 /** Type / location filtering for the target picker. */
 
 import { NO_AREA } from "./constants.js";

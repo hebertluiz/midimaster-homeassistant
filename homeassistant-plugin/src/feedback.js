@@ -1,3 +1,4 @@
+// Copyright (c) 2026 hebertluiz | SPDX-License-Identifier: MIT
 /**
  * Keeps MIDIMaster controls (motor faders, LEDs, UI) in sync with Home
  * Assistant state by pushing `ctx.feedback.set` for every bound target.
@@ -13,8 +14,8 @@ export function feedbackForBinding(binding, entity) {
   if (action === "ToggleMute") return { value: isOn(entity) ? 1 : 0, action };
   if (action !== "Volume") return null;
   const momentary = bindingTargets(binding).some((raw) => {
-    const t = parseTarget(raw);
-    return t && (t.button_action === "turn_on" || t.button_action === "turn_off");
+    const target = parseTarget(raw);
+    return target && (target.button_action === "turn_on" || target.button_action === "turn_off");
   });
   return momentary ? null : { value: levelFromEntity(entity), action };
 }
@@ -31,10 +32,10 @@ export function createFeedbackSync({ ctx, store }) {
       const id = String(binding?.id || "");
       if (!id) continue;
       if (!bindingTargets(binding).some((raw) => parseTarget(raw)?.entity_id === entityId)) continue;
-      const fb = feedbackForBinding(binding, entity);
-      if (!fb) continue;
+      const feedback = feedbackForBinding(binding, entity);
+      if (!feedback) continue;
       try {
-        await ctx.feedback.set(id, fb.value, fb.action, { silent: true });
+        await ctx.feedback.set(id, feedback.value, feedback.action, { silent: true });
       } catch { }
     }
   }
@@ -47,8 +48,8 @@ export function createFeedbackSync({ ctx, store }) {
       const ids = new Set();
       for (const binding of allBindings()) {
         for (const raw of bindingTargets(binding)) {
-          const t = parseTarget(raw);
-          if (t) ids.add(t.entity_id);
+          const target = parseTarget(raw);
+          if (target) ids.add(target.entity_id);
         }
       }
       for (const id of ids) await syncEntity(id);

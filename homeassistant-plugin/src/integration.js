@@ -1,9 +1,11 @@
+// Copyright (c) 2026 hebertluiz | SPDX-License-Identifier: MIT
 /**
  * The MIDIMaster integration object: how targets are described, listed in
- * the picker, captured/restored in profiles, and triggered.
+ * the picker and triggered. Home Assistant owns entity state, so profile
+ * capture/restore hooks are intentionally not registered.
  */
 
-import { BUTTON_ACTIONS, DOMAINS, controlMode, friendlyName, isOn, levelFromEntity } from "./domains.js";
+import { BUTTON_ACTIONS, DOMAINS, controlMode, friendlyName } from "./domains.js";
 import { INTEGRATION_ID } from "./constants.js";
 import { buildTarget, parseTarget } from "./targets.js";
 import { entityDomain, errorText } from "./util.js";
@@ -26,15 +28,15 @@ export function createIntegration({ store, settings, controller, status, log, ic
   function actionOptions(entityId) {
     const entity = store.get(entityId);
     if (!controlMode(entity)) return [placeholder("Entity not available")];
-    return BUTTON_ACTIONS.map((a) => ({
-      label: a.label,
+    return BUTTON_ACTIONS.map((action) => ({
+      label: action.label,
       icon_data: icon,
       target: buildTarget(entity, {
-        button_action: a.button_action,
-        action_kind: a.behavior,
-        ...(a.osd_value_text ? { osd_value_text: a.osd_value_text } : {}),
+        button_action: action.button_action,
+        action_kind: action.behavior,
+        ...(action.osd_value_text ? { osd_value_text: action.osd_value_text } : {}),
       }),
-      buttonActions: [{ label: a.label, value: a.action, behavior: a.behavior }],
+      buttonActions: [{ label: action.label, value: action.action, behavior: action.behavior }],
     }));
   }
 
@@ -65,12 +67,12 @@ export function createIntegration({ store, settings, controller, status, log, ic
     buttonActions: [{ label: "Toggle On/Off", value: "ToggleMute", behavior: "stateful" }],
 
     describeTarget(raw) {
-      const t = parseTarget(raw);
-      if (!t) return { label: "Home Assistant", icon_data: icon, ghost: !status.connected };
-      const entity = store.get(t.entity_id);
+      const target = parseTarget(raw);
+      if (!target) return { label: "Home Assistant", icon_data: icon, ghost: !status.connected };
+      const entity = store.get(target.entity_id);
       return {
-        label: (entity && friendlyName(entity)) || t.label || t.entity_id,
-        icon_data: t.icon_data || icon,
+        label: (entity && friendlyName(entity)) || target.label || target.entity_id,
+        icon_data: target.icon_data || icon,
         ghost: !status.connected || !controlMode(entity),
       };
     },
@@ -80,15 +82,6 @@ export function createIntegration({ store, settings, controller, status, log, ic
       if (controlType === "button" && nav?.screen === "ha_actions") return actionOptions(String(nav.entity_id || ""));
       return rootOptions(controlType);
     },
-
-    captureTargetState(raw) {
-      const t = parseTarget(raw);
-      const entity = t && store.get(t.entity_id);
-      if (!status.connected || !controlMode(entity) || t.button_action) return null;
-      return { on: isOn(entity), level: levelFromEntity(entity) };
-    },
-
-    restoreTargetState: (raw, saved) => controller.restore(parseTarget(raw), saved),
 
     async onBindingTriggered(payload) {
       try {

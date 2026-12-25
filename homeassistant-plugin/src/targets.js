@@ -1,3 +1,4 @@
+// Copyright (c) 2026 hebertluiz | SPDX-License-Identifier: MIT
 /**
  * Conversion between MIDIMaster binding targets and Home Assistant entities.
  *
@@ -11,9 +12,9 @@ import { friendlyName, isControllableDomain, normalizeButtonAction } from "./dom
 
 /** Parses a raw stored target; null when it is not one of ours. */
 export function parseTarget(raw) {
-  const t = raw?.Integration || raw?.integration || raw;
-  if (!t || t.integration_id !== INTEGRATION_ID) return null;
-  const data = t.data || {};
+  const target = raw?.Integration || raw?.integration || raw;
+  if (!target || target.integration_id !== INTEGRATION_ID) return null;
+  const data = target.data || {};
   const entityId = String(data.entity_id || "");
   if (!entityId || !isControllableDomain(entityDomain(entityId))) return null;
   return {

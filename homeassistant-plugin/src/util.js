@@ -1,3 +1,4 @@
+// Copyright (c) 2026 hebertluiz | SPDX-License-Identifier: MIT
 /** Small pure helpers with no plugin knowledge. */
 
 export function clamp01(value) {

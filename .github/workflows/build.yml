@@ -1,13 +1,16 @@
+# Copyright (c) 2026 hebertluiz | SPDX-License-Identifier: MIT
 name: Build .midimaster
 
 on:
   push:
-    branches: [main]
+    branches: [main, develop]
   pull_request:
+    branches: [main, develop]
   workflow_dispatch:
 
 jobs:
   build:
+    if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -17,15 +20,15 @@ jobs:
           cache: npm
 
       - run: npm ci
-      - run: npm test
+      - name: Run tests
+        run: npm test
 
-      # Fails if src/ changed without regenerating plugin.mjs.
-      - run: npm run check
+      - name: Build plugin bundle
+        run: npm run build
 
       - name: Package
         run: |
-          cd plugin-example/homeassistant
-          zip -r ../../homeassistant.midimaster manifest.json plugin.mjs icon.svg
+          zip -j homeassistant.midimaster homeassistant-plugin/manifest.json homeassistant-plugin/plugin.mjs homeassistant-plugin/icon.svg LICENSE
 
       - uses: actions/upload-artifact@v4
         with:

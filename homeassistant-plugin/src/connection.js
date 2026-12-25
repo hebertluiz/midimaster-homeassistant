@@ -1,3 +1,4 @@
+// Copyright (c) 2026 hebertluiz | SPDX-License-Identifier: MIT
 /**
  * Connection lifecycle: validates settings, drives the client through
  * connect -> load entities -> subscribe, exposes status for the UI, and
@@ -20,7 +21,8 @@ import { errorText, websocketUrl } from "./util.js";
 export function createConnection({ client, store, settings, log, onConnected, onDisconnected }) {
   const status = { connected: false, connecting: false, text: "Not connected" };
   const listeners = new Set();
-  let attempt = 0;
+  // Invalidates pending asynchronous connection attempts after disconnect/dispose.
+  let connectionAttempt = 0;
   let reconnectTimer = null;
   let reconnectDelay = TIMING.reconnectBase;
   let disconnectedByUser = false;
@@ -58,24 +60,31 @@ export function createConnection({ client, store, settings, log, onConnected, on
     reconnectTimer = null;
     if (disposed || status.connected || status.connecting) return false;
 
-    const cfg = settings.read();
-    const url = websocketUrl(cfg.url);
-    if (!url) return setStatus({ text: "Enter a valid Home Assistant URL" }), false;
-    if (!cfg.token) return setStatus({ text: "Enter a long-lived access token" }), false;
+    const config = settings.read();
+    const url = websocketUrl(config.url);
+    if (!url) {
+      setStatus({ text: "Enter a valid Home Assistant URL" });
+      return false;
+    }
+    if (!config.token) {
+      setStatus({ text: "Enter a long-lived access token" });
+      return false;
+    }
 
     disconnectedByUser = false;
-    const mine = ++attempt;
+    const currentAttempt = ++connectionAttempt;
     setStatus({ connecting: true, text: "Connecting..." });
 
     try {
-      await client.connect(url, cfg.token);
-      if (mine !== attempt) return false;
+      await client.connect(url, config.token);
+      if (currentAttempt !== connectionAttempt) return false;
+      // Do not enable writes until HA's current state is loaded and subscribed.
       await store.load(client.request);
       await client.request({ type: "subscribe_events", event_type: "state_changed" });
       log("info", "Subscribed to state changes");
-      if (mine !== attempt) return false;
+      if (currentAttempt !== connectionAttempt) return false;
     } catch (err) {
-      if (mine !== attempt) return false;
+      if (currentAttempt !== connectionAttempt) return false;
       const authFailed = err?.code === AUTH_INVALID;
       log("error", `Connect failed: ${errorText(err)}`);
       client.close();
@@ -101,7 +110,7 @@ export function createConnection({ client, store, settings, log, onConnected, on
 
   function disconnect() {
     disconnectedByUser = true;
-    attempt += 1;
+    connectionAttempt += 1;
     clearTimeout(reconnectTimer);
     reconnectTimer = null;
     const wasConnected = status.connected;
@@ -112,7 +121,7 @@ export function createConnection({ client, store, settings, log, onConnected, on
 
   function dispose() {
     disposed = true;
-    attempt += 1;
+    connectionAttempt += 1;
     clearTimeout(reconnectTimer);
     client.close();
     status.connected = false;

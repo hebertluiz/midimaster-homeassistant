@@ -1,10 +1,7 @@
+// Copyright (c) 2026 hebertluiz | SPDX-License-Identifier: MIT
 /**
- * Plugin entry point. Wires the modules together; contains no logic of its own.
- *
- *   settings ──┐
- *   logger ────┤
- *   client ────┼─> connection ─> store ─> feedback ─> controller ─> integration
- *   (ws proto) │                                                    tab (UI)
+ * Plugin entry point. Wires the client, state cache, controller and UI
+ * together, and connects Home Assistant events to feedback synchronization.
  *
  * MIDIMaster loads a single file, so `npm run build` bundles src/ into plugin.mjs.
  */
@@ -42,7 +39,10 @@ export async function activate(ctx) {
       invalidateUi();
       feedback.syncAll();
     },
-    onDisconnected: invalidateUi,
+    onDisconnected: () => {
+      controller.cancelPending();
+      invalidateUi();
+    },
   });
 
   const controller = createController({
@@ -60,6 +60,7 @@ export async function activate(ctx) {
     const { entity_id: id, new_state: next } = event.data || {};
     if (next) {
       store.upsert(next);
+      invalidateUi();
       log("debug", `state ${next.entity_id} = ${next.state}`);
       feedback.onRemoteChange(next.entity_id);
     } else if (id && store.remove(id)) {

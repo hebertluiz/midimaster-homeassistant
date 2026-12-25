@@ -1,3 +1,4 @@
+// Copyright (c) 2026 hebertluiz | SPDX-License-Identifier: MIT
 /**
  * In-memory log shown in the plugin tab (and mirrored to the dev console).
  *

@@ -1,3 +1,4 @@
+// Copyright (c) 2026 hebertluiz | SPDX-License-Identifier: MIT
 /**
  * Local cache of Home Assistant entities and their areas (locations).
  *
@@ -24,7 +25,8 @@ export function createEntityStore({ log }) {
   async function load(request) {
     entities.clear();
     const states = await request({ type: "get_states" });
-    for (const e of Array.isArray(states) ? states : []) {
+    if (!Array.isArray(states)) throw new Error("Invalid Home Assistant states response");
+    for (const e of states) {
       if (e?.entity_id) entities.set(e.entity_id, e);
     }
     await loadAreas(request);
