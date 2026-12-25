@@ -2,7 +2,7 @@
   "$comment": "Copyright (c) 2026 hebertluiz | SPDX-License-Identifier: MIT",
   "id": "homeassistant",
   "name": "Home Assistant",
-  "version": "0.1.0",
+  "version": "0.0.1",
   "api_version": "1",
   "min_app_version": "4.3.5",
   "entry": "plugin.mjs",
