@@ -181,7 +181,7 @@ sequenceDiagram
     Controller->>Client: call_service
     Client->>Host: ctx.ws.send
     Host->>HA: service call
-    Note over Controller,Host: Fader writes are coalesced; local actions also update feedback.
+    Note over Controller,Host: Fader writes are coalesced and local actions also update feedback.
 
     HA-->>Host: state_changed event
     Host-->>Client: WebSocket event
