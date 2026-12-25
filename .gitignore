@@ -1,4 +1,4 @@
 # Copyright (c) 2026 hebertluiz | SPDX-License-Identifier: MIT
 node_modules/
 *.midimaster
-plugin.mjs
+homeassistant-plugin/plugin.mjs

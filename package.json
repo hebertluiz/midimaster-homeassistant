@@ -5,6 +5,7 @@
   "author": "hebertluiz",
   "private": true,
   "type": "module",
+  "version": "0.0.1",
   "scripts": {
     "build": "node scripts/build.mjs",
     "check": "node scripts/build.mjs --check",

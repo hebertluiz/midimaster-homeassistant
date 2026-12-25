@@ -2,6 +2,7 @@
   "$comment": "Copyright (c) 2026 hebertluiz | SPDX-License-Identifier: MIT",
   "id": "homeassistant",
   "name": "Home Assistant",
+  "description": "Control Home Assistant lights, switches, input booleans, and fans with MIDI controls, with two-way state synchronization.",
   "version": "0.0.1",
   "api_version": "1",
   "min_app_version": "4.3.5",
