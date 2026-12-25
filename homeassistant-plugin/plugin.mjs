@@ -1192,6 +1192,7 @@ async function activate(ctx) {
     const { entity_id: id, new_state: next } = event.data || {};
     if (next) {
       store.upsert(next);
+      invalidateUi();
       log("debug", `state ${next.entity_id} = ${next.state}`);
       feedback.onRemoteChange(next.entity_id);
     } else if (id && store.remove(id)) {

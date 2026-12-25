@@ -10,13 +10,17 @@ CI uses Node.js 22. From the repository root:
 npm install
 npm test          # unit + mock-Home-Assistant integration tests
 npm run build     # bundle homeassistant-plugin/src/ -> homeassistant-plugin/plugin.mjs
-npm run check     # fail if plugin.mjs is stale (also run in CI)
+npm run check     # fail if the local plugin.mjs is stale
 ```
 
 MIDIMaster loads a single file and cannot resolve relative imports. The source
 is in [homeassistant-plugin/src/](./homeassistant-plugin/src/);
-`homeassistant-plugin/plugin.mjs` is the generated bundle. **Edit the source,
-then run `npm run build` and commit both.**
+`homeassistant-plugin/plugin.mjs` is the generated bundle. Edit the source and
+run `npm run build` before committing to keep the tracked bundle up to date.
+CI rebuilds the bundle for pushes to `main` or `develop`, pull requests
+targeting those branches, and manual runs on those branches. Its artifact uses
+the source from that run even if the committed bundle is stale. CI does not
+commit the regenerated bundle back to the repository.
 
 The manifest and icon live alongside the bundle in `homeassistant-plugin/`.
 The release workflow packages those three files and the MIT `LICENSE` at the

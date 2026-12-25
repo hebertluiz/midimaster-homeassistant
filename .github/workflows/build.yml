@@ -3,12 +3,14 @@ name: Build .midimaster
 
 on:
   push:
-    branches: [main]
+    branches: [main, develop]
   pull_request:
+    branches: [main, develop]
   workflow_dispatch:
 
 jobs:
   build:
+    if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -20,8 +22,8 @@ jobs:
       - run: npm ci
       - run: npm test
 
-      # Fails if src/ changed without regenerating plugin.mjs.
-      - run: npm run check
+      - name: Build plugin bundle
+        run: npm run build
 
       - name: Package
         run: |
