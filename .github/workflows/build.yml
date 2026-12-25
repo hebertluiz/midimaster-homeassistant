@@ -35,3 +35,15 @@ jobs:
           name: homeassistant-${{ github.sha }}
           path: homeassistant.midimaster
           if-no-files-found: error
+
+      - name: Add installation instructions
+        run: |
+          cat >> "$GITHUB_STEP_SUMMARY" <<'EOF'
+          ### Install this build for testing
+
+          1. Download the `homeassistant-<sha>` artifact from this run's Artifacts section.
+          2. Extract the downloaded ZIP to obtain `homeassistant.midimaster`.
+          3. In MIDIMaster, select Plugins > Installed > Install Plugin and choose that file.
+
+          This is a CI build, not a published release. Artifacts expire according to repository settings.
+          EOF

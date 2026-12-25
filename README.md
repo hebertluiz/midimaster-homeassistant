@@ -23,14 +23,17 @@ lights, switches and outlets.
 
 ## Install and use
 
-1. Download `homeassistant.midimaster` from the latest
-   [Actions](../../actions) run (artifact `homeassistant-<sha>`).
+1. Download `homeassistant.midimaster` from the
+   [latest GitHub release](https://github.com/hebertluiz/midimaster-homeassistant/releases/latest).
 2. In MIDIMaster: Plugins -> Installed -> Install Plugin.
 3. Open the Home Assistant tab, enter the URL (e.g. `http://homeassistant.local:8123`)
    and a long-lived access token (Home Assistant profile page), then Connect.
 
 Notes:
 
+- Preview versions are available on the
+  [Releases page](https://github.com/hebertluiz/midimaster-homeassistant/releases)
+  and are marked as pre-releases.
 - The token is stored in the MIDIMaster profile; treat profiles as sensitive.
 - The location filter reads Home Assistant's area/device/entity registries, which
   requires an **admin** user's token. Without it the filter is empty and a
@@ -40,7 +43,8 @@ Notes:
 ## Contributing
 
 See [CONTRIBUTING.md](./CONTRIBUTING.md) for development, build and entity
-extension instructions.
+extension instructions, and [RELEASING.md](./RELEASING.md) for the release
+process.
 
 ## License
 

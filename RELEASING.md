@@ -1,126 +1,99 @@
 # Releasing midimaster-homeassistant
 
-This document describes how to create and publish a new release of the midimaster-homeassistant plugin.
+Releases are created from tags, not ordinary branch pushes:
 
-## Release Process
+- A semantic pre-release tag such as `v1.2.0-rc.1` publishes a GitHub
+  pre-release when its commit is reachable from `develop`.
+- A stable tag such as `v1.2.0` publishes a GitHub release when its commit is
+  reachable from `main`.
 
-### 1. Prepare the Release
+Git tags do not belong to branches. Reachability is checked against the
+current remote branch when the workflow runs. A commit may be reachable from
+both branches; the version's pre-release suffix determines the channel.
 
-Before creating a release, ensure:
-- All changes have been merged into the `main` branch
-- All tests pass: `npm test`
-- The build succeeds: `npm run build`
-- Update any documentation that references version numbers or new features
+## Release architecture
 
-### 2. Create a Git Tag
+The [release workflow](./.github/workflows/release.yml) runs for pushed `v*`
+tags. It checks out the tagged commit, fetches `main` and `develop`, then runs
+[`release-rules.mjs`](./scripts/release-rules.mjs) to validate the semantic
+version, compare it with `package.json` and the plugin manifest, and check
+that the commit is reachable from the appropriate branch. It marks versions
+with a pre-release suffix as GitHub pre-releases.
 
-Release tags follow semantic versioning with a `v` prefix: `v<major>.<minor>.<patch>`
+After validation, the workflow uses Node.js 22 to install dependencies, run
+tests, and build the plugin. It packages `manifest.json`, `plugin.mjs`,
+`icon.svg`, and `LICENSE` at the root of `homeassistant.midimaster`, then
+publishes that file as a release asset using the workflow's `contents: write`
+permission. A failed check, test, build, or packaging step stops publication.
 
-#### Example tags:
-- `v1.0.0` - Initial release
-- `v1.1.0` - Minor version bump (new features)
-- `v1.0.1` - Patch version bump (bug fixes)
-- `v2.0.0` - Major version bump (breaking changes)
+The workflow and its checks come from the tagged commit. Restrict who can
+create `v*` tags and review workflow changes; the in-workflow branch check is
+not a substitute for repository tag protection.
 
-#### Create and push the tag:
+The separate [build workflow](./.github/workflows/build.yml) publishes
+temporary Actions artifacts for testing branch and pull request builds; it
+does not create GitHub releases.
+
+## Prepare a version
+
+On a release preparation branch, run the guided PowerShell script and choose
+**Prepare**:
+
+```powershell
+.\scripts\New-Release.ps1
+```
+
+It asks for the version and confirms before updating the files. Alternatively,
+pass `-Action Prepare -Version 1.2.0-rc.1`, or use the Bash script:
 
 ```bash
-# Create a lightweight tag
-git tag v1.0.0
-
-# Or create an annotated tag with a message
-git tag -a v1.0.0 -m "Release version 1.0.0"
-
-# Push the tag to GitHub
-git push origin v1.0.0
-
-# Or push all tags
-git push origin --tags
+bash scripts/new-release.sh prepare 1.2.0-rc.1
 ```
 
-### 3. Automated Release Creation
+Use the desired semantic version without the `v` prefix. Review and commit the
+changes to `package.json`, `package-lock.json`, and
+`homeassistant-plugin/manifest.json`, then merge them into the target branch.
+For a stable release, prepare the stable version separately and merge it into
+`main`. Run `npm test` and `npm run build` before tagging.
 
-Once the tag is pushed to the `main` branch, the GitHub Actions workflow automatically:
+## Publish
 
-1. **Checks out the tagged commit** from the main branch
-2. **Runs tests** to ensure code quality
-3. **Builds the plugin** bundle
-4. **Packages the artifact** as `homeassistant.midimaster`
-5. **Creates a GitHub Release** with the packaged plugin attached
+After the version change is merged, check out the target branch and update it
+to match its remote. Run `.\scripts\New-Release.ps1` and choose **Tag and
+publish**, or pass `-Action Publish -Version 1.2.0-rc.1` for example. It asks
+for confirmation before fetching and pushing the tag. Use `-WhatIf` to preview
+the operation without making changes; the remote and version checks run after
+confirmation during an actual publish.
 
-The release will be published at:
+Alternatively, use the Bash script:
+
+```bash
+# On develop:
+bash scripts/new-release.sh dev 1.2.0-rc.1
+
+# On main:
+bash scripts/new-release.sh main 1.2.0
 ```
-https://github.com/hebertluiz/midimaster-homeassistant/releases/tag/v<version>
-```
 
-## Release Workflow Details
+Both scripts require a clean working tree, check the version and branch
+against the remote, then create and push an annotated tag. Neither script
+commits changes. Both require Node.js and Git; the PowerShell script requires
+PowerShell, and the Bash script requires Bash.
 
-The release process is automated by the `.github/workflows/release.yml` workflow which:
+Alternatively, create and push an annotated `v` tag manually from the desired
+commit. The workflow independently verifies the tag, the two version fields,
+and branch reachability, regardless of how the tag was created.
 
-- Triggers when a tag matching `v*` is pushed to the main branch
-- Uses Node.js 22 (consistent with development)
-- Installs dependencies with `npm ci`
-- Runs the test suite with `npm test`
-- Builds the bundle with `npm run build`
-- Packages files into `homeassistant.midimaster`:
-  - `homeassistant-plugin/manifest.json`
-  - `homeassistant-plugin/plugin.mjs`
-  - `homeassistant-plugin/icon.svg`
-  - `LICENSE`
-- Creates a GitHub Release using `softprops/action-gh-release@v2`
-- Attaches the `homeassistant.midimaster` file to the release
+## Verify and troubleshoot
 
-## Verifying a Release
+The release workflow installs dependencies, runs tests, builds the plugin,
+and attaches `homeassistant.midimaster` to the GitHub release. Check the
+[Actions page](../../actions) for failures and the
+[Releases page](../../releases) for the published artifact. Download and test
+the artifact before distributing it.
 
-After the workflow completes (usually within 2-5 minutes):
-
-1. Visit the [Releases page](https://github.com/hebertluiz/midimaster-homeassistant/releases)
-2. Confirm the new release appears with your tag version
-3. Download and test the `homeassistant.midimaster` artifact
-4. Verify all required files are included in the package
-
-## Troubleshooting
-
-### Tag not on main branch
-If the tag is on a different branch, the workflow will not trigger. Ensure you:
-- Create the tag on a commit in the main branch
-- Push the tag after merging all changes to main
-
-### Build or tests fail
-If the automated workflow fails:
-1. Check the [Actions tab](https://github.com/hebertluiz/midimaster-homeassistant/actions)
-2. Click on the failed workflow run to view logs
-3. Fix the issue locally: `npm test` and `npm run build`
-4. Commit the fix and try again with a new tag
-
-### Need to fix a release
-If you discover an issue after publishing:
-1. Delete the tag locally: `git tag -d v1.0.0`
-2. Delete the remote tag: `git push origin --delete v1.0.0`
-3. Delete the release on GitHub (optional, but recommended)
-4. Fix the issue in code
-5. Create a new tag with an updated version number
-
-## Release Checklist
-
-Before pushing a tag, verify:
-
-- [ ] All changes merged to `main` branch
-- [ ] `npm test` passes locally
-- [ ] `npm run build` succeeds
-- [ ] No uncommitted changes
-- [ ] Version number follows semantic versioning
-- [ ] Tag uses correct format: `v<major>.<minor>.<patch>`
-- [ ] Ready to create a new tag and push to GitHub
-
-## Version Numbering
-
-Follow [Semantic Versioning](https://semver.org/):
-
-- **MAJOR** (1.0.0): Incompatible API changes
-- **MINOR** (1.1.0): Backward-compatible functionality additions
-- **PATCH** (1.0.1): Backward-compatible bug fixes
-
-## Questions?
-
-For more information about GitHub Releases, see the [GitHub documentation](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases).
+If a tag is invalid, its version does not match the package and plugin
+manifest, or its commit is not reachable from the required remote branch, the
+workflow fails without publishing. For build failures, fix the problem on the
+appropriate branch and use a new version and tag. Do not reuse a published tag.
+If pushing a new tag fails, the local tag remains; inspect it before retrying.
