@@ -1,0 +1,45 @@
+# Copyright (c) 2026 hebertluiz | SPDX-License-Identifier: MIT
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+    branches: [main]
+
+jobs:
+  release:
+    if: startsWith(github.ref, 'refs/tags/v') && github.ref_name == 'main' || startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+      
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+      - name: Run tests
+        run: npm test
+
+      - name: Build plugin bundle
+        run: npm run build
+
+      - name: Package
+        run: |
+          zip -j homeassistant.midimaster homeassistant-plugin/manifest.json homeassistant-plugin/plugin.mjs homeassistant-plugin/icon.svg LICENSE
+
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: homeassistant.midimaster
+          draft: false
+          prerelease: false
+          tag_name: ${{ github.ref_name }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
